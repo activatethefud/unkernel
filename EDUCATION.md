@@ -11,7 +11,7 @@ an upstream tree back.
 | File | Change |
 | --- | --- |
 | `guest/distro/debian/build.sh` | `EDU_PACKAGES`: LibreOffice (Writer, Calc, Impress, GTK 3 UI, Serbian UI and spell checking, DejaVu + Liberation fonts) and Thonny with Tk, zenity, Xwayland; appended to `DEBIAN_PACKAGES`, so the packages are baked into `debian.erofs` instead of installed at the first click. The two `vm-run.ts` calls that build the image get `--mem 1024` / `--mem 6144` and a 5400 s timeout. |
-| `web/src/apps/education/` | The launcher's **Nastava** folder: `libreoffice.ts` (Writer, Calc, Impress as GTK 3 clients of the page's Wayland desktop) and `thonny.ts` (on Xwayland, through `apps/xwl.ts`). |
+| `web/src/apps/education/` | The launcher's **Nastava** folder: `libreoffice.ts` (Writer, Calc, Impress as GTK 3 clients of the page's Wayland desktop) and `thonny.ts` (Thonny as the **Python IDE** tile; its app id is `python-ide`, because the Tools folder's own Thonny app — the one wired to MicroPython boards on serial ports — owns `thonny`, and the registry refuses two apps with one id). |
 | `web/src/apps/index.ts` | The group is registered in `GROUPS`. |
 
 ## Why the image and not the launcher

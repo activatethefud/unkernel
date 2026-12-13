@@ -27,9 +27,12 @@ missing=()
 note() { printf '  %-13s %s\n' "$1" "$2"; }
 fail() { note "$1" "MISSING: $2"; missing+=("$1"); }
 
-# tool NAME [HINT]: NAME must be on PATH as a real executable; sets $bin.
-# Only ELF binaries are run for version checks, so a wrapper script that
-# installs packages on first use is never triggered by this script.
+# tool NAME [HINT] [WRAPPED]: NAME must be on PATH; sets $bin. Only ELF
+# binaries are run for version checks, so a wrapper script that installs
+# packages on first use is never triggered by this script. WRAPPED ("yes")
+# accepts a `#!` script where there is no ELF binary at all, for the tools a
+# host may legitimately ship wrapped (Nix wraps gcc, clang and clang++ to
+# their own toolchain and libc: they are the compilers, not a shim).
 tool() {
 	bin="$(real_bin "$1")"
 	if [ -z "$bin" ]; then
@@ -37,6 +40,9 @@ tool() {
 		return 1
 	fi
 	if [ "$(head -c 4 "$bin" | od -An -tx1 | tr -d ' \n')" != 7f454c46 ]; then
+		if [ "${3:-}" = yes ] && [ "$(head -c 2 "$bin")" = '#!' ]; then
+			return 0
+		fi
 		fail "$1" "only a wrapper script was found ($bin); install the real tool"
 		return 1
 	fi
@@ -63,7 +69,7 @@ check() {
 		fi
 	fi
 
-	if tool clang "clang >= 21 with the WebAssembly target (22 tested)"; then
+	if tool clang "clang >= 21 with the WebAssembly target (22 tested)" yes; then
 		v="$("$bin" --version | sed -n 's/.*clang version \([0-9][0-9.]*\).*/\1/p' | head -1)"
 		if [ -z "$v" ] || [ "${v%%.*}" -lt 21 ]; then
 			fail clang "need >= 21, have ${v:-unknown}"
@@ -74,11 +80,15 @@ check() {
 		fi
 	fi
 	# clang++ and ld.lld build the patched wasm-ld; the llvm-* tools are used
-	# by the kernel build (ideally from the same LLVM as clang).
-	for t in clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-ranlib llvm-readelf llvm-strip; do
+	# by the kernel build (ideally from the same LLVM as clang). clang++ may be
+	# a wrapper (WRAPPED); the rest are ELF binaries everywhere.
+	tool clang++ "part of LLVM (clang, lld, llvm packages)" yes && note clang++ ok
+	for t in ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-ranlib llvm-readelf llvm-strip; do
 		tool "$t" "part of LLVM (clang, lld, llvm packages)" && note "$t" ok
 	done
-	for t in cmake ninja gcc make flex bison bc m4 python3 git curl tar gzip bzip2 xz zstd sha256sum; do
+	# gcc is HOSTCC (kernel/build.sh), and Nix wraps it to its toolchain.
+	tool gcc "install it" yes && note gcc ok
+	for t in cmake ninja make flex bison bc m4 python3 git curl tar gzip bzip2 xz zstd sha256sum; do
 		tool "$t" && note "$t" ok
 	done
 	for t in mke2fs debugfs e2fsck; do

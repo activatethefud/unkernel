@@ -94,6 +94,50 @@ thonny -p ~/x.py          # the IDE; apps/xwl.ts starts X for it
 In the page, the **Nastava** folder's four tiles should open windows:
 LibreOffice through `wland`, Thonny as an X window through Xwayland.
 
+## Development environment (Nix / NixOS)
+
+`shell.nix` provides everything `./setup.sh` checks for; `flake.nix` is the
+same shell for `nix develop`, pinned to nixos-26.05 by `flake.lock`.
+
+```sh
+nix-shell                 # or: nix develop
+./setup.sh --check        # All prerequisites found.
+```
+
+What it pins, and why: Zig 0.16 (`zig_0_16`), and one LLVM 22 for the whole
+build (`llvmPackages_22`: `clang`, `clang++`, `ld.lld` and the `llvm-*`
+tools, since the patched wasm-ld and the kernel must agree), plus
+gcc/make/cmake/ninja/flex/bison/bc/m4, python3, perl, cpio, file, e2fsprogs,
+node 24 with JSPI, pnpm.
+
+Three host quirks it handles:
+
+- nixpkgs' `gcc`, `clang` and `clang++` are wrapper scripts, not ELF
+  binaries, and `setup.sh` refuses wrappers so that a host's auto-installing
+  shim is never run. This fork's `setup.sh` accepts a `#!` script for
+  exactly those three (`tool NAME HINT yes`); real binaries are still
+  preferred wherever they exist.
+- NixOS's `gzip` is a wrapper too (it adds `GZIP_NO_TIMESTAMPS`); the shell
+  builds a `gzip-real` from the package's `.gzip-wrapped`, with `gunzip` and
+  `zcat` links.
+- Host binaries the build produces (the patched wasm-ld) link against the
+  store's libstdc++; the shell puts `-rpath` into `NIX_LDFLAGS`, so they run
+  from the build tree.
+
+Not included, because they are big and only some work needs them:
+qemu-aarch64 (`zig build test`'s comparison), chromium (`web/test/`), and
+cargo with a wasm32 target (guest Vulkan's translator) — `nix shell
+nixpkgs#qemu nixpkgs#chromium` on top of the shell covers the first two.
+
+The memory-hungry step is the image build, not the compile: `--mem 6144` in
+`guest/distro/debian/build.sh` is a 6 GiB guest, so the build host needs that
+much free (and `JOBS=2` on a small machine keeps the kernel build honest).
+
+Checked with this shell on 2026-12-13: `./setup.sh --check` clean,
+`zig build -Dkwemu-jit=true`, `guest/tools/erofs-utils.sh` (mkfs.erofs
+1.9.4, lz4/zstd), and a cmake+ninja+clang+++lld host binary that runs. The
+kernel and image builds themselves were not run on that machine.
+
 ## Updating from upstream
 
 ```sh

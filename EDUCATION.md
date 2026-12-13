@@ -10,7 +10,7 @@ an upstream tree back.
 
 | File | Change |
 | --- | --- |
-| `guest/distro/debian/build.sh` | `EDU_PACKAGES`: LibreOffice (Writer, Calc, Impress, GTK 3 UI, Serbian UI and spell checking, DejaVu + Liberation fonts) and Thonny with Tk, zenity, Xwayland; appended to `DEBIAN_PACKAGES`, so the packages are baked into `debian.erofs` instead of installed at the first click. The two `vm-run.ts` calls that build the image get `--mem 1024` / `--mem 6144` and a 5400 s timeout. |
+| `guest/distro/debian/build.sh` | `EDU_PACKAGES`: LibreOffice (Writer, Calc, Impress, GTK 3 UI, Serbian UI and spell checking, DejaVu + Liberation fonts) and Thonny with Tk, zenity, Xwayland; appended to `DEBIAN_PACKAGES`, so the packages are baked into `debian.erofs` instead of installed at the first click. The two `vm-run.ts` calls that build the image get `--mem 1024` / `--mem 4096` and a 5400 s timeout, and the second one a `--mount` of the output directory. |
 | `web/src/apps/education/` | The launcher's **Nastava** folder: `libreoffice.ts` (Writer, Calc, Impress as GTK 3 clients of the page's Wayland desktop) and `thonny.ts` (Thonny as the **Python IDE** tile; its app id is `python-ide`, because the Tools folder's own Thonny app — the one wired to MicroPython boards on serial ports — owns `thonny`, and the registry refuses two apps with one id). |
 | `web/src/apps/index.ts` | The group is registered in `GROUPS`. |
 
@@ -67,8 +67,12 @@ Notes:
 - The image build installs ~400 packages inside the guest, then tars the
   result; the packages land in the overlay's tmpfs upper layer and the tar in
   `/tmp`, which share half the guest's memory. That is why the second
-  `vm-run.ts` call is `--mem 6144`: at the default 512 MiB it runs out of
-  space. The build host needs that much RAM free, and the download is several
+  `vm-run.ts` call is `--mem 4096`: at the default 512 MiB it runs out of
+  space, and 4096 is the most this kernel can have (memory above 4 GiB needs
+  the wasm64 kernel). Even at 4096 the tar of what the install changed (about
+  1.3 GiB) does not fit next to the overlay's upper layer, so `vm-run.ts`
+  grew a `--mount HOSTDIR=GUESTDIR` (9p) and `build.sh` tars straight onto the
+  host instead of into `/tmp`. The build host needs that much RAM free, and the download is several
   hundred MB of `.deb`s from `snapshot.debian.org` (kept in
   `vendor/downloads`, reused by a rebuild).
 - A package name that no longer exists in the image's pinned package lists
@@ -129,9 +133,12 @@ qemu-aarch64 (`zig build test`'s comparison), chromium (`web/test/`), and
 cargo with a wasm32 target (guest Vulkan's translator) — `nix shell
 nixpkgs#qemu nixpkgs#chromium` on top of the shell covers the first two.
 
-The memory-hungry step is the image build, not the compile: `--mem 6144` in
-`guest/distro/debian/build.sh` is a 6 GiB guest, so the build host needs that
-much free (and `JOBS=2` on a small machine keeps the kernel build honest).
+The memory-hungry step is the image build, not the compile: `--mem 4096` in
+`guest/distro/debian/build.sh` is a 4 GiB guest (the kernel's ceiling with
+32-bit memory), so the build host needs about that much free (and `JOBS=2` on
+a small machine keeps the kernel build honest). The install runs on an
+emulated CPU: budget tens of minutes, not the 900 s the upstream script
+allowed.
 
 Checked with this shell on 2026-12-13: `./setup.sh --check` clean,
 `zig build -Dkwemu-jit=true`, `guest/tools/erofs-utils.sh` (mkfs.erofs

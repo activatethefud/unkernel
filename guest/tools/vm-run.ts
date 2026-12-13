@@ -6,7 +6,8 @@
 // image's own programs (distro/debian/build.sh: apt's source cache).
 //
 //   node vm-run.ts KERNEL IMAGE [--mem MiB] [--net] [--shm] [--append ARGS] [--data FILE]
-//                  [--timeout s] [--shell PROGRAM] [--get GUESTFILE=HOSTFILE]... [--trace FILE] SCRIPT
+//                  [--timeout s] [--shell PROGRAM] [--mount HOSTDIR=GUESTDIR]...
+//                  [--get GUESTFILE=HOSTFILE]... [--trace FILE] SCRIPT
 //
 // SCRIPT runs as `sh -c SCRIPT` (or PROGRAM -c SCRIPT) as root through the
 // base's kwtty, with no network unless --net; its output is passed on, and a
@@ -21,15 +22,20 @@
 // SCRIPT then starts once the console shows the shell's prompt (output
 // ending in "# ", "$ " or the distros' "⇒ "), so that the trace holds a
 // whole boot whatever the timing.
+// --mount gives the guest a directory of the host over 9p (the SDK's
+// nodeFs), so a build step can write a large file out without holding it in
+// the guest's memory as well: the Debian image's packages are tarred
+// straight to the host ($guest/distro/debian/build.sh).
 // A failed run prints the end of the console, and on a guest booted with
 // systemd also `systemctl --failed`, its jobs and the boot's journal.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { bundledBoot, createKernel, directBackend, FileDisk, NetStack, type BlockDevice } from "../../js/node.ts";
+import { bundledBoot, createKernel, directBackend, FileDisk, NetStack, nodeFs, type BlockDevice } from "../../js/node.ts";
 
 const args = process.argv.slice(2);
 const pos: string[] = [];
 const gets: Array<[string, string]> = [];
+const mounts: Record<string, ReturnType<typeof nodeFs>> = {};
 let mem = 512, net = false, shm = false, append = "", data: string | undefined, timeout = 600, shell = "sh", trace: string | undefined;
 while (args.length) {
 	const a = args.shift()!;
@@ -41,14 +47,18 @@ while (args.length) {
 	else if (a === "--timeout") timeout = Number(args.shift());
 	else if (a === "--shell") shell = args.shift()!;
 	else if (a === "--trace") trace = args.shift();
-	else if (a === "--get") {
+	else if (a === "--mount") {
+		const m = args.shift()!, i = m.indexOf("=");
+		if (i <= 0) throw new Error(`--mount ${m}: want HOSTDIR=GUESTDIR`);
+		mounts[m.slice(i + 1)] = nodeFs(m.slice(0, i));
+	} else if (a === "--get") {
 		const g = args.shift()!, i = g.indexOf("=");
 		if (i <= 0) throw new Error(`--get ${g}: want GUESTFILE=HOSTFILE`);
 		gets.push([g.slice(0, i), g.slice(i + 1)]);
 	} else pos.push(a);
 }
 if (pos.length !== 3) {
-	console.error("usage: vm-run.ts KERNEL IMAGE [--mem MiB] [--net] [--shm] [--append ARGS] [--data FILE] [--timeout s] [--shell PROGRAM] [--get GUESTFILE=HOSTFILE]... [--trace FILE] SCRIPT");
+	console.error("usage: vm-run.ts KERNEL IMAGE [--mem MiB] [--net] [--shm] [--append ARGS] [--data FILE] [--timeout s] [--shell PROGRAM] [--mount HOSTDIR=GUESTDIR]... [--get GUESTFILE=HOSTFILE]... [--trace FILE] SCRIPT");
 	process.exit(2);
 }
 const [kernel, image, script] = pos as [string, string, string];
@@ -84,6 +94,7 @@ const onOutput = (b: Uint8Array) => {
 };
 const vm = await createKernel({
 	kernel: module, memoryMiB: mem, distro, log: () => {}, onOutput, shm,
+	...(Object.keys(mounts).length ? { mounts } : {}),
 	...(append ? { cmdline: `${bundledBoot(module).cmdline} ${append}` } : {}),
 	// A traced boot is a boot as the page and the CLI make it: with a console size, the
 	// login shell also reads the kernel console's terminfo entry (linux).

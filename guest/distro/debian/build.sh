@@ -340,12 +340,14 @@ else
 	echo "debian: installing $DEBIAN_PACKAGES ($n packages) in the image" >&2
 	genimage
 	u=/run/kw-lower/kw/tmp/upper
-	# 6 GiB, and far more than 900 s: the packages are installed into the
-	# overlay's tmpfs upper layer and then tarred to /tmp, which share half the
-	# guest's memory, and the office suite alone is about 700 MiB (512 MiB,
-	# vm-run.ts's default, runs out of space). See EDUCATION.md.
-	node "$guest/tools/vm-run.ts" "$kernel" "$distro_out/$gen.erofs" --mem 6144 --timeout 5400 \
-		--get /tmp/kw-pkgs.tar="$distro_out/$gen.pkgs.tar" --get /tmp/kw-gone="$distro_out/$gen.gone" "
+	# 4 GiB is the most this kernel can have (a 32-bit memory needs the wasm64
+	# kernel above that), and the packages land in the overlay's tmpfs upper
+	# layer, which is capped at half of it and shared with /tmp. An office
+	# suite is about 1.3 GiB, so the tar of what changed goes straight to the
+	# host over 9p (--mount) rather than to /tmp, which would need a second
+	# 1.3 GiB. The install also takes far longer than 900 s. See EDUCATION.md.
+	node "$guest/tools/vm-run.ts" "$kernel" "$distro_out/$gen.erofs" --mem 4096 --timeout 5400 \
+		--mount "$distro_out=/kw-out" --get /tmp/kw-gone="$distro_out/$gen.gone" "
 		set -e
 		[ -d $u ]
 		touch /tmp/kw-stamp
@@ -358,7 +360,7 @@ else
 		find . -mindepth 1 -cnewer /tmp/kw-stamp -type c | sort > /tmp/kw-gone
 		find . -mindepth 1 -cnewer /tmp/kw-stamp ! -type c ! -path './var/log/*' \\
 			! -path ./var/cache/ldconfig/aux-cache ! -path ./var/lib/dbus/machine-id ! -path './var/cache/apt/*' ! -path './kw-debs*' | sort > /tmp/kw-list
-		tar -cf /tmp/kw-pkgs.tar --no-recursion --numeric-owner -T /tmp/kw-list" ||
+		tar -cf /kw-out/$gen.pkgs.tar --no-recursion --numeric-owner -T /tmp/kw-list" ||
 		{ echo "debian: installing $DEBIAN_PACKAGES in the image failed" >&2; exit 1; }
 	rm -rf "$archives"
 	while read -r p; do rm -rf "${stage:?}/${p#./}"; done < "$distro_out/$gen.gone"

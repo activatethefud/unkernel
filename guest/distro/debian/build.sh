@@ -238,6 +238,30 @@ chmod 755 "$stage/usr/lib/kw/xwayland-satellite"
 # libxcb-cursor0, libfontconfig1: xwayland-satellite's libraries (with
 # fontconfig's DejaVu fonts, about 7 MiB installed).
 DEBIAN_PACKAGES="curl wget ca-certificates unzip procps less vim-tiny xz-utils zstd iproute2 htop tmux sudo libatomic1 sysv-rc dbus-daemon libxcb-cursor0 libfontconfig1"
+# The classroom layer (this fork; EDUCATION.md): an office suite and a Python
+# IDE in the image, so that the first click in class does not wait for apt on
+# an emulated CPU. Removed again by deleting EDU_PACKAGES.
+# - libreoffice-writer, -calc, -impress: the three a class uses (base pulls a
+#   JRE, draw and math are left out). libreoffice-gtk3 is NOT a dependency of
+#   the core: without it VCL falls back to the generic X11 UI, which needs
+#   Xwayland and does not look like the page; with it LibreOffice is a GTK 3
+#   client on the page's Wayland desktop (wland).
+# - libreoffice-l10n-sr, hunspell-sr: Serbian UI and spell checking (sr covers
+#   Cyrillic and Latin).
+# - fonts-dejavu-core, fonts-liberation: Liberation has Arial's, Times's and
+#   Courier's metrics, so a .docx's page breaks match on screen and on paper.
+# - thonny: a small Python IDE (editor, shell, step debugger) for beginners.
+#   It is a Tk application, so it runs on Xwayland (the page's X11 path,
+#   xwl.sh) rather than as a Wayland client: hence xwayland itself and
+#   x11-xserver-utils (xsetroot, which that script uses). The image already
+#   carries xwayland-satellite (/usr/lib/kw/xwayland-satellite, pins.sh).
+#   python3-tk is what a class needs for tkinter; zenity gives Thonny real
+#   file dialogs (a Recommends, and --no-install-recommends holds here).
+# About 1.1 GiB installed and 300 packages more than the list above: measure
+# the erofs, and drop thonny python3-tk zenity xwayland x11-xserver-utils
+# (about 430 MiB of it) if the image has to stay small.
+EDU_PACKAGES="libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-sr hunspell-sr fonts-dejavu-core fonts-liberation thonny python3-tk zenity xwayland x11-xserver-utils"
+DEBIAN_PACKAGES="$DEBIAN_PACKAGES $EDU_PACKAGES"
 # Both are made by the image's own programs: the tree as it is at that
 # point becomes a first image (erofs, uncompressed), which boots on the
 # distroless bundle (guest/tools/vm-run.ts); files come out over exec's
@@ -282,7 +306,7 @@ else
 	fi
 	script+="; apt-get install -qq --print-uris --no-install-recommends $DEBIAN_PACKAGES > /tmp/kw-uris"
 	genimage
-	node "$guest/tools/vm-run.ts" "$kernel" "$distro_out/$gen.erofs" --timeout 300 \
+	node "$guest/tools/vm-run.ts" "$kernel" "$distro_out/$gen.erofs" --mem 1024 --timeout 300 \
 		"${gets[@]}" --get /tmp/kw-uris="$distro_out/$gen.uris" "$script" ||
 		{ echo "debian: apt-cache gencaches or apt-get --print-uris in the image failed" >&2; exit 1; }
 	if [ "${KW_DEBIAN_APT_CACHE:-1}" != 0 ]; then
@@ -316,7 +340,11 @@ else
 	echo "debian: installing $DEBIAN_PACKAGES ($n packages) in the image" >&2
 	genimage
 	u=/run/kw-lower/kw/tmp/upper
-	node "$guest/tools/vm-run.ts" "$kernel" "$distro_out/$gen.erofs" --timeout 900 \
+	# 6 GiB, and far more than 900 s: the packages are installed into the
+	# overlay's tmpfs upper layer and then tarred to /tmp, which share half the
+	# guest's memory, and the office suite alone is about 700 MiB (512 MiB,
+	# vm-run.ts's default, runs out of space). See EDUCATION.md.
+	node "$guest/tools/vm-run.ts" "$kernel" "$distro_out/$gen.erofs" --mem 6144 --timeout 5400 \
 		--get /tmp/kw-pkgs.tar="$distro_out/$gen.pkgs.tar" --get /tmp/kw-gone="$distro_out/$gen.gone" "
 		set -e
 		[ -d $u ]

@@ -11,6 +11,7 @@
 // pins (pins.ts) resolve against them; the registry holds these same objects.
 import agents from "./agents/index.ts";
 import browsers from "./browsers/index.ts";
+import education from "./education/index.ts";
 import desktop from "./desktop/index.ts";
 import games from "./games/index.ts";
 import gl from "./gl/index.ts";
@@ -23,7 +24,7 @@ import tools from "./tools/index.ts";
 import type { App, Group } from "./types.ts";
 import { desktop as pageDesktop } from "../wm.ts";
 
-export const GROUPS: Group[] = [system, agents, tools, runtimes, servers, linux, browsers, desktop, games, media, gl];
+export const GROUPS: Group[] = [system, education, agents, tools, runtimes, servers, linux, browsers, desktop, games, media, gl];
 /** Every app, hidden ones too, in the groups' order. */
 export const APPS: App[] = GROUPS.flatMap((g) => g.apps);
 
